@@ -1,0 +1,50 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { TextAnalysisRequest } from "../src/lib/text-analysis-contract";
+
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "Method not allowed" });
+    return;
+  }
+
+  try {
+    const body = (await readJsonBody(req)) as TextAnalysisRequest;
+    const { analyzeSentence } = await import("../server/text-analysis-service-v2.js");
+    const result = await analyzeSentence(body, process.env);
+    sendJson(res, 200, result);
+  } catch (error) {
+    sendJson(res, 500, {
+      error: error instanceof Error ? error.message : "文本解析失败，请稍后重试。",
+    });
+  }
+}
+
+function readJsonBody(req: IncomingMessage & { body?: unknown }) {
+  if (req.body && typeof req.body === "object") {
+    return Promise.resolve(req.body);
+  }
+
+  return new Promise<unknown>((resolve, reject) => {
+    let raw = "";
+
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (error) {
+        reject(error);
+      }
+    });
+
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res: ServerResponse, statusCode: number, payload: unknown) {
+  res.statusCode = statusCode;
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(payload));
+}

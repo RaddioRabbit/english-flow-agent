@@ -1,0 +1,31 @@
+{
+  "functions": {
+    "api/text-analysis.ts": {
+      "maxDuration": 60
+    },
+    "api/sentence-explanation.ts": {
+      "maxDuration": 300,
+      "includeFiles": "../.claude/skills/english-sentence-explanation/**"
+    },
+    "api/sentence-explanation-tts.ts": {
+      "maxDuration": 300
+    },
+    "api/sentence-explanation-tts-preview.ts": {
+      "maxDuration": 60
+    },
+    "api/sentence-explanation-video.ts": {
+      "maxDuration": 300,
+      "includeFiles": "../font/**"
+    },
+    "api/sentence-explanation-video-fonts.ts": {
+      "maxDuration": 60,
+      "includeFiles": "../font/**"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/((?!api/.*).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
