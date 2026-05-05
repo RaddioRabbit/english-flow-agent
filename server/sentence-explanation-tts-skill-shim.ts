@@ -70,7 +70,7 @@ interface ResolvedTtsRuntimeConfig {
 
 const DEFAULT_TIMEOUT_MS = 45_000;
 const DEFAULT_MAX_RETRIES = 1;
-const DEFAULT_SEGMENT_RETRY_PASSES = 1;
+const DEFAULT_SEGMENT_RETRY_PASSES = 3;
 const DEFAULT_CONCURRENCY = 6;
 const DEFAULT_RATE_LIMIT_RETRIES = 3;
 const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 65_000;
@@ -603,7 +603,7 @@ async function synthesizeSegments(
     pendingSegments = pendingSegments.filter((segment) => failedSegmentKeys.has(segment.key));
 
     if (pendingSegments.length && pass < config.segmentRetryPasses) {
-      await new Promise((resolve) => setTimeout(resolve, pass * 300));
+      await new Promise((resolve) => setTimeout(resolve, 2000 + pass * 1500));
     }
   }
 

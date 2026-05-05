@@ -26,7 +26,7 @@ interface AnalyzeEnv {
 
 type Provider = "anthropic" | "openai";
 
-const DEFAULT_TIMEOUT_MS = 60000;
+const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_MODEL = "kimi-for-coding";
 
@@ -309,24 +309,63 @@ function buildUserPrompt(input: XiaohongshuAnalysisRequest) {
 }
 
 function parseResponse(raw: string): XiaohongshuAnalysisResponse {
-  const marker = "推荐标题（5个）：";
-  const idx = raw.indexOf(marker);
-  if (idx === -1) {
-    throw new Error("LLM 返回内容格式不正确，缺少标题部分。");
+  // 清理原始文本：移除常见的 Markdown 格式符号
+  const cleaned = raw
+    .replace(/\*\*/g, "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/^>\s*/gm, "");
+
+  // 尝试多种标题标记变体（全角/半角括号、有无冒号、中英文冒号等）
+  const markerPatterns = [
+    "推荐标题（5个）：",
+    "推荐标题(5个)：",
+    "推荐标题（5个）:",
+    "推荐标题(5个):",
+    "推荐标题（5个）",
+    "推荐标题(5个)",
+    "推荐标题：",
+    "推荐标题:",
+    "推荐标题",
+    "标题（5个）：",
+    "标题(5个)：",
+    "标题：",
+    "标题:",
+  ];
+
+  let idx = -1;
+  let matchedMarker = "";
+  for (const marker of markerPatterns) {
+    const found = cleaned.indexOf(marker);
+    if (found !== -1) {
+      idx = found;
+      matchedMarker = marker;
+      break;
+    }
   }
 
-  const afterMarker = raw.slice(idx + marker.length);
-  const lines = afterMarker
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  let lines: string[];
+
+  if (idx === -1) {
+    // 完全找不到标记，尝试备用策略：使用全部文本
+    lines = cleaned
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+  } else {
+    const afterMarker = cleaned.slice(idx + matchedMarker.length);
+    lines = afterMarker
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+  }
 
   const titles: string[] = [];
   let contentStartIndex = lines.length;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const match = line.match(/^\d+[.．、]\s*(.+)$/);
+    // 匹配数字前缀：1.  1．  1、  1)  1）  1-
+    const match = line.match(/^\d+[.．、)\）\-]\s*(.+)$/);
     if (match && titles.length < 5) {
       titles.push(match[1].trim());
     } else if (titles.length >= 5) {

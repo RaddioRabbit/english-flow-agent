@@ -3629,6 +3629,37 @@ export async function syncGeneratedImagesToSupabase(taskId: string, modules?: Mo
   let uploaded = 0;
   let failed = 0;
 
+  async function saveImageWithRetry(
+    moduleId: ModuleId,
+    imageToSync: GeneratedImage,
+    maxRetries = 2,
+  ): Promise<{ success: boolean; url?: string; error?: string }> {
+    let lastError = "";
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const result = await saveImage("generated", imageToSync.id, imageToSync.fileName, imageToSync.dataUrl);
+        if (result.success && !result.localOnly && result.url) {
+          return { success: true, url: result.url };
+        }
+        lastError = result.error || "";
+        // Only retry on network-like errors (Failed to fetch / timeout / connection)
+        const isRetryable = /failed to fetch|network|timeout|connection|abort/i.test(lastError);
+        if (!isRetryable || attempt >= maxRetries) {
+          return { success: false, error: lastError };
+        }
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : "未知错误";
+        const isRetryable = /failed to fetch|network|timeout|connection|abort/i.test(lastError);
+        if (!isRetryable || attempt >= maxRetries) {
+          return { success: false, error: lastError };
+        }
+      }
+      // Exponential backoff before retry: 2s, 4s
+      await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 2_000));
+    }
+    return { success: false, error: lastError };
+  }
+
   for (const [moduleId, image] of targets) {
     const safeFileName = buildGeneratedImageFileName(
       task.bookName,
@@ -3642,23 +3673,13 @@ export async function syncGeneratedImagesToSupabase(taskId: string, modules?: Mo
 
     nextTask.generatedImages[moduleId] = imageToSync;
 
-    try {
-      const result = await saveImage("generated", imageToSync.id, imageToSync.fileName, imageToSync.dataUrl);
-      if (result.success && !result.localOnly && result.url) {
-        nextTask.generatedImages[moduleId] = { ...imageToSync, publicUrl: result.url };
-        nextTask.logs.unshift(createLogEntry("success", buildGeneratedImageUploadSuccessMessage(moduleId)));
-        uploaded += 1;
-      } else {
-        nextTask.logs.unshift(createLogEntry("error", buildGeneratedImageUploadErrorMessage(moduleId, result.error)));
-        failed += 1;
-      }
-    } catch (error) {
-      nextTask.logs.unshift(
-        createLogEntry(
-          "error",
-          buildGeneratedImageUploadErrorMessage(moduleId, error instanceof Error ? error.message : "未知错误"),
-        ),
-      );
+    const result = await saveImageWithRetry(moduleId, imageToSync);
+    if (result.success && result.url) {
+      nextTask.generatedImages[moduleId] = { ...imageToSync, publicUrl: result.url };
+      nextTask.logs.unshift(createLogEntry("success", buildGeneratedImageUploadSuccessMessage(moduleId)));
+      uploaded += 1;
+    } else {
+      nextTask.logs.unshift(createLogEntry("error", buildGeneratedImageUploadErrorMessage(moduleId, result.error)));
       failed += 1;
     }
   }
